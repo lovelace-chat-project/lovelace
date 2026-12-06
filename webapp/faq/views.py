@@ -1,4 +1,8 @@
+import secrets
 import reversion
+
+from django.conf import settings
+from django.core.cache import caches
 from django.http import (
     HttpResponse,
     HttpResponseBadRequest,
@@ -8,13 +12,23 @@ from django.http import (
     JsonResponse,
 )
 from django.utils.translation import gettext as _
-from django.shortcuts import render  # ADD THIS for the dashboard template
-from .chat_function import generate_random_student_id, handle_incoming_message  # ADD THIS for finction chat
+from django.shortcuts import render
+from django.views.decorators.cache import never_cache
+from redis.exceptions import RedisError
+
+from .chat_function import generate_random_student_id, handle_incoming_message
 
 from faq.models import FaqQuestion, FaqToInstanceLink
 from faq.forms import FaqQuestionForm
 from faq.utils import regenerate_content_cache, render_panel
-from utils.access import ensure_staff
+from utils.access import (
+    ensure_staff,
+    ensure_enrolled_or_staff,
+    ensure_logged_in,
+    block_in_exam_mode,
+    is_course_staff
+)
+
 
 
 def get_faq_panel(request, course, instance, exercise):
@@ -120,3 +134,81 @@ def teacher_chat_dashboard(request, course, instance):
         'instance': instance,
     }
     return render(request, 'faq/teacher_chat_dashboard.html', context)
+
+
+
+@never_cache
+@ensure_logged_in
+@block_in_exam_mode
+@ensure_enrolled_or_staff
+def get_chat_ticket(request, course, instance, exercise):
+    if request.method != "GET":
+        return HttpResponseNotAllowed(["GET"])
+
+    ticket_key = secrets.token_urlsafe(64)
+
+    student_id = generate_random_student_id(
+        request.user.id,
+        instance.id
+    )
+
+    ticket = {
+    "purpose": "chat",
+    "student_id": student_id,
+    "is_staff": is_course_staff(request.user, instance),
+    "course_instance_id": instance.id,
+    "instance": instance.slug,
+    "room": f"{instance.slug}-{exercise.slug}",
+}
+
+    cache = caches["ws_tickets"]
+
+    try:
+        cache.set(
+            ticket_key,
+            ticket,
+            settings.WS_TICKET_EXPIRY
+        )
+    except RedisError:
+        return JsonResponse({
+            "error": "Chat ticket backend unavailable."
+        }, status=503)
+
+    return JsonResponse({
+        "ticket": ticket_key
+    })
+
+
+@never_cache
+@ensure_logged_in
+@block_in_exam_mode
+@ensure_staff
+def get_teacher_chat_ticket(request, course, instance):
+    if request.method != "GET":
+        return HttpResponseNotAllowed(["GET"])
+
+    ticket_key = secrets.token_urlsafe(64)
+
+    ticket = {
+    "purpose": "teacher_chat",
+    "is_staff": is_course_staff(request.user, instance),
+    "course_instance_id": instance.id,
+    "instance": instance.slug,
+}
+
+    cache = caches["ws_tickets"]
+
+    try:
+        cache.set(
+            ticket_key,
+            ticket,
+            settings.WS_TICKET_EXPIRY
+        )
+    except RedisError:
+        return JsonResponse({
+            "error": "Chat ticket backend unavailable."
+        }, status=503)
+
+    return JsonResponse({
+        "ticket": ticket_key
+    })

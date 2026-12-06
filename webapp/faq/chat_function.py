@@ -1,34 +1,43 @@
 # =====================================================================
 # CHAT FUNCTION
 # =====================================================================
-
 import hashlib
+import hmac
+from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 
-def generate_random_student_id(username):
+
+def generate_random_student_id(user_id, course_instance_id):
     """
-    Converts a student's actual username into a short, randomized ID so they remain anonymous in the chat while keeping messages trackable.
-    
-    Example: 'student1' -> 'Student-a3f2b9'
+    Generates a pseudonymous student ID using HMAC-SHA256.
     """
-    if not username:
+
+    if not user_id or not course_instance_id:
         return "User-Anonymous"
-    
-    # Hash the username using SHA-256 and take the first 8 characters
-    hash_digest = hashlib.sha256(username.encode('utf-8')).hexdigest()
-    short_id = hash_digest[:8]
-    
+
+    secret_key = settings.CHAT_HMAC_SECRET
+
+    if not secret_key:
+        raise ImproperlyConfigured("CHAT_HMAC_SECRET is not configured")
+
+    hash_digest = hmac.new(
+        secret_key.encode("utf-8"),
+        f"{course_instance_id}:{user_id}".encode("utf-8"),
+        hashlib.sha256
+    ).hexdigest()
+
+    short_id = hash_digest[:16]
+
     return f"Student-{short_id}"
 
 
-def handle_incoming_message(user, message_text):
+def handle_incoming_message(user, message_text, course_instance_id):
     """
     Placeholder function for processing messages sent from the chat box.
     can expand this later
     """
-    display_name = generate_random_student_id(user.username)
+    display_name = generate_random_student_id(user.id, course_instance_id)
     
-    # Log or save message logic goes here
-    print(f"[CUSTOM CHAT] {display_name} says: {message_text}")
     
     return {
         'status': 'success',

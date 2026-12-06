@@ -1,7 +1,7 @@
 (() => {
     const CHAT_PORT = 8001;
     const protocol = location.protocol === "https:" ? "wss" : "ws";
-    const sender = localStorage.chatSender ||= "Student-" + Math.random().toString(16).slice(2, 10);
+
 
     function addNotice(container, text) {
         const notice = document.createElement("p");
@@ -29,13 +29,40 @@
         container.scrollTop = container.scrollHeight;
     }
 
-    function setupChat(widget) {
+    async function setupChat(widget) {
         widget.dataset.ready = "true";
         const container = widget.querySelector("#chat-messages-container");
         const input = widget.querySelector("#chat-input-field");
         const button = widget.querySelector("#chat-send-button");
         const room = encodeURIComponent(widget.dataset.room);
-        const socket = new WebSocket(`${protocol}://${location.hostname}:${CHAT_PORT}/ws/chat/${room}/`);
+        const ticketUrl = widget.dataset.ticketUrl;
+
+        let ticket;
+
+        try {
+            const response = await fetch(ticketUrl, {
+                credentials: "same-origin",
+                cache: "no-store"
+            });
+
+            if (!response.ok) {
+                throw new Error("Chat authentication failed");
+            }
+
+            const data = await response.json();
+            ticket = data.ticket;
+
+            if (!ticket) {
+                throw new Error("Missing chat ticket");
+            }
+        } catch (error) {
+            addNotice(container, "Unable to authenticate chat connection.");
+            return;
+        }
+
+        const socket = new WebSocket(
+            `${protocol}://${location.hostname}:${CHAT_PORT}/ws/chat/${room}/?ticket=${encodeURIComponent(ticket)}`
+        );
 
         socket.onmessage = (event) => addMessage(container, JSON.parse(event.data));
         socket.onclose = () => addNotice(container, "Chat is offline. Reload the page to try again.");
@@ -43,7 +70,7 @@
         const send = () => {
             const text = input.value.trim();
             if (!text || socket.readyState !== WebSocket.OPEN) return;
-            socket.send(JSON.stringify({ sender, text }));
+            socket.send(JSON.stringify({ text }));
             input.value = "";
         };
         button.addEventListener("click", send);
