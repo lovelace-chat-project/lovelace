@@ -320,8 +320,13 @@ STATICFILES_DIRS = (
 
 TMP_PATH = "/tmp"
 
-# Make this unique, and don"t share it with anybody.
+# Make this unique, and don't share it with anybody.
 SECRET_KEY = os.environ["LOVELACE_SECRET_KEY"]
+
+# Secret key for generating pseudonymous chat student IDs
+CHAT_HMAC_SECRET = os.environ.get("CHAT_HMAC_SECRET")
+
+
 
 # Redis settings for storing checking results
 # If you change these in a configuration file,

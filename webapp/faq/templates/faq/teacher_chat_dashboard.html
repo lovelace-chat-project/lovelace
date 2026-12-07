@@ -321,5 +321,51 @@
 
     </div>
 
+
+    <script>
+    async function connectTeacherChat() {
+        try {
+            const response = await fetch(
+                "{% url 'faq:get_teacher_chat_ticket' course instance %}",
+                {
+                    credentials: "same-origin",
+                    cache: "no-store"
+                }
+            );
+
+            if (!response.ok) {
+                throw new Error("Ticket request failed: " + response.status);
+            }
+
+            const data = await response.json();
+
+            const socket = new WebSocket(
+                "ws://127.0.0.1:8001/ws/teachers/?ticket=" +
+                encodeURIComponent(data.ticket)
+            );
+
+            socket.onopen = function () {
+                console.log("Teacher WebSocket connected!");
+            };
+
+            socket.onmessage = function (event) {
+                console.log("Teacher message:", JSON.parse(event.data));
+            };
+
+            socket.onerror = function () {
+                console.error("Teacher WebSocket error");
+            };
+
+            socket.onclose = function (event) {
+                console.log("Teacher WebSocket closed:", event.code);
+            };
+
+        } catch (error) {
+            console.error("Teacher authentication failed:", error);
+        }
+    }
+
+    connectTeacherChat();
+</script>
 </body>
 </html>
